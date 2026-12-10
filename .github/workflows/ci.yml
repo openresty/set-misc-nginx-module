@@ -18,9 +18,7 @@ jobs:
 
     env:
       NGINX_VERSION: '1.31.11'
-      CC: gcc
       NGX_BUILD_CC: gcc
-      JOBS: 3
       NGX_BUILD_JOBS: 3
       TEST_NGINX_SLEEP: '0.006'
       PCRE_INC: /usr/include
