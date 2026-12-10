@@ -1,0 +1,82 @@
+name: Build and test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: nginx 1.31.11
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    env:
+      NGINX_VERSION: '1.31.11'
+      CC: gcc
+      NGX_BUILD_CC: gcc
+      JOBS: 3
+      NGX_BUILD_JOBS: 3
+      TEST_NGINX_SLEEP: '0.006'
+      PCRE_INC: /usr/include
+      PCRE_LIB: /usr/lib/x86_64-linux-gnu
+      OPENSSL_INC: /usr/include
+      OPENSSL_LIB: /usr/lib/x86_64-linux-gnu
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cpanminus git wget \
+            libpcre2-dev libssl-dev zlib1g-dev
+
+      - name: Clone build and test dependencies
+        run: |
+          git clone --depth=1 https://github.com/openresty/openresty.git ../openresty
+          git clone --depth=1 https://github.com/openresty/no-pool-nginx.git ../no-pool-nginx
+          git clone --depth=1 https://github.com/openresty/openresty-devel-utils.git
+          git clone --depth=1 https://github.com/openresty/test-nginx.git
+          git clone --depth=1 https://github.com/openresty/ngx_devel_kit.git ../ndk-nginx-module
+          git clone --depth=1 https://github.com/openresty/echo-nginx-module.git ../echo-nginx-module
+          git clone --depth=1 https://github.com/calio/iconv-nginx-module.git ../iconv-nginx-module
+
+      - name: Install Perl test dependencies
+        run: |
+          sudo cpanm --notest --installdeps ./test-nginx
+
+      - name: Download nginx source
+        run: |
+          mkdir -p ~/work
+          wget -q -O "$HOME/work/nginx-$NGINX_VERSION.tar.gz" \
+            "https://nginx.org/download/nginx-$NGINX_VERSION.tar.gz"
+
+      - name: Run release checks
+        run: |
+          export PATH="$PWD/openresty-devel-utils:$PATH"
+          ngx-releng > check.txt || true
+          if [ "$(wc -l < check.txt)" -gt 3 ]; then
+            cat check.txt
+            exit 1
+          fi
+
+      - name: Build nginx
+        run: |
+          export PATH="$PWD/work/nginx/sbin:$PWD/openresty-devel-utils:$PATH"
+          bash util/build.sh "$NGINX_VERSION"
+          nginx -V
+
+      - name: Run tests
+        run: |
+          export PATH="$PWD/work/nginx/sbin:$PWD/openresty-devel-utils:$PATH"
+          prove -I. -Itest-nginx/lib -r t
